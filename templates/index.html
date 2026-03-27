@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Artify — Neural Style Transfer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=DM+Mono:wght@300;400&display=swap" rel="stylesheet">
+<style>
+/* ─── Tokens ─────────────────────────────────────────────────────── */
+:root {
+  --ink:       #0d0d0d;
+  --canvas:    #f5f0e8;
+  --cream:     #ede7d9;
+  --gold:      #c9933a;
+  --gold-lt:   #e8b96a;
+  --rust:      #a63d2f;
+  --sage:      #6b8f71;
+  --muted:     #7a7060;
+  --border:    rgba(13,13,13,.12);
+  --shadow:    0 8px 40px rgba(13,13,13,.12);
+  --r:         4px;
+  --serif:     'Cormorant Garamond', Georgia, serif;
+  --mono:      'DM Mono', monospace;
+}
+
+/* ─── Reset ──────────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--serif);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ─── Grain Overlay ──────────────────────────────────────────────── */
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.04'/%3E%3C/svg%3E");
+  background-size: 180px;
+  pointer-events: none;
+  z-index: 100;
+  opacity: .5;
+}
+
+/* ─── Header ─────────────────────────────────────────────────────── */
+header {
+  padding: 3rem 2rem 1.5rem;
+  text-align: center;
+  position: relative;
+}
+header::after {
+  content: '';
+  display: block;
+  width: 60px; height: 1px;
+  background: var(--gold);
+  margin: 1.5rem auto 0;
+}
+.logo {
+  font-size: clamp(2.8rem, 7vw, 5rem);
+  font-weight: 300;
+  letter-spacing: .12em;
+  line-height: 1;
+  color: var(--ink);
+}
+.logo span { color: var(--gold); font-style: italic; }
+.tagline {
+  font-size: 1rem;
+  letter-spacing: .28em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 300;
+  font-family: var(--mono);
+  margin-top: .75rem;
+}
+
+/* ─── Main Layout ────────────────────────────────────────────────── */
+main {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 2rem 1.5rem 5rem;
+}
+
+/* ─── Step Cards ─────────────────────────────────────────────────── */
+.steps {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+  margin-bottom: 1.5rem;
+}
+@media (max-width: 680px) { .steps { grid-template-columns: 1fr; } }
+
+.card {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  padding: 1.75rem;
+  box-shadow: var(--shadow);
+  transition: box-shadow .25s;
+}
+.card:hover { box-shadow: 0 12px 50px rgba(13,13,13,.16); }
+
+.card-label {
+  font-family: var(--mono);
+  font-size: .7rem;
+  letter-spacing: .22em;
+  text-transform: uppercase;
+  color: var(--gold);
+  margin-bottom: .5rem;
+}
+.card-title {
+  font-size: 1.35rem;
+  font-weight: 600;
+  margin-bottom: 1.25rem;
+  line-height: 1.2;
+}
+
+/* ─── Drop Zones ─────────────────────────────────────────────────── */
+.dropzone {
+  border: 1.5px dashed var(--border);
+  border-radius: var(--r);
+  min-height: 180px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: border-color .2s, background .2s;
+  position: relative;
+  overflow: hidden;
+  background: var(--cream);
+}
+.dropzone:hover, .dropzone.drag-over {
+  border-color: var(--gold);
+  background: #fdf8ef;
+}
+.dropzone input[type=file] {
+  position: absolute; inset: 0;
+  opacity: 0; cursor: pointer; width: 100%; height: 100%;
+}
+.dropzone-icon {
+  font-size: 2.2rem;
+  margin-bottom: .6rem;
+  opacity: .4;
+  transition: opacity .2s;
+}
+.dropzone:hover .dropzone-icon { opacity: .7; }
+.dropzone-text {
+  font-size: .85rem;
+  color: var(--muted);
+  letter-spacing: .06em;
+  text-align: center;
+  padding: 0 1rem;
+  font-family: var(--mono);
+}
+.dropzone .preview-img {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  object-fit: cover;
+  border-radius: var(--r);
+}
+.dropzone .preview-overlay {
+  position: absolute; inset: 0;
+  background: rgba(0,0,0,.45);
+  display: flex; align-items: center; justify-content: center;
+  opacity: 0; transition: opacity .2s;
+  color: #fff; font-family: var(--mono); font-size: .75rem; letter-spacing: .12em;
+  border-radius: var(--r);
+}
+.dropzone:hover .preview-overlay { opacity: 1; }
+
+/* ─── Style Presets ──────────────────────────────────────────────── */
+.presets-card {
+  margin-bottom: 1.5rem;
+}
+.presets-grid {
+  display: flex;
+  gap: .75rem;
+  flex-wrap: wrap;
+  margin-top: .5rem;
+}
+.preset-btn {
+  position: relative;
+  width: 72px; height: 72px;
+  border-radius: var(--r);
+  overflow: hidden;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: border-color .2s, transform .15s;
+  background: var(--cream);
+  flex-shrink: 0;
+}
+.preset-btn:hover { transform: translateY(-2px); }
+.preset-btn.active { border-color: var(--gold); }
+.preset-btn img {
+  width: 100%; height: 100%; object-fit: cover;
+  display: block;
+}
+.preset-btn .preset-name {
+  position: absolute; bottom: 0; left: 0; right: 0;
+  background: rgba(0,0,0,.55);
+  color: #fff;
+  font-family: var(--mono);
+  font-size: .55rem;
+  letter-spacing: .06em;
+  text-align: center;
+  padding: 3px 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.preset-btn.custom-upload-btn {
+  display: flex; align-items: center; justify-content: center;
+  background: var(--cream);
+  border: 1.5px dashed var(--border);
+  font-size: 1.4rem;
+  color: var(--muted);
+  flex-direction: column;
+  gap: 2px;
+}
+.preset-btn.custom-upload-btn span {
+  font-family: var(--mono); font-size: .55rem; letter-spacing: .06em;
+}
+
+/* ─── Parameters ─────────────────────────────────────────────────── */
+.params-card { margin-bottom: 1.5rem; }
+.params-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 1.25rem;
+}
+.param-group label {
+  display: block;
+  font-family: var(--mono);
+  font-size: .7rem;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: .5rem;
+}
+.param-group .range-row {
+  display: flex; align-items: center; gap: .75rem;
+}
+input[type=range] {
+  -webkit-appearance: none;
+  flex: 1;
+  height: 3px;
+  background: var(--border);
+  border-radius: 2px;
+  outline: none;
+  cursor: pointer;
+}
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px; height: 14px;
+  border-radius: 50%;
+  background: var(--gold);
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px var(--gold);
+  cursor: pointer;
+  transition: background .15s;
+}
+input[type=range]::-webkit-slider-thumb:hover { background: var(--rust); }
+.range-val {
+  font-family: var(--mono);
+  font-size: .75rem;
+  color: var(--ink);
+  min-width: 28px;
+  text-align: right;
+}
+
+/* ─── Run Button ─────────────────────────────────────────────────── */
+.run-btn {
+  display: flex;
+  align-items: center; justify-content: center;
+  gap: .65rem;
+  width: 100%;
+  padding: 1.05rem 2rem;
+  background: var(--ink);
+  color: var(--canvas);
+  border: none;
+  border-radius: var(--r);
+  font-family: var(--mono);
+  font-size: .8rem;
+  letter-spacing: .22em;
+  text-transform: uppercase;
+  cursor: pointer;
+  margin-bottom: 1.5rem;
+  transition: background .2s, transform .15s;
+  box-shadow: 0 4px 20px rgba(13,13,13,.18);
+}
+.run-btn:hover:not(:disabled) { background: var(--rust); transform: translateY(-1px); }
+.run-btn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+.run-btn .btn-icon { font-size: 1rem; }
+
+/* ─── Progress ───────────────────────────────────────────────────── */
+#progress-section {
+  display: none;
+  margin-bottom: 1.5rem;
+}
+.progress-card {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  padding: 1.75rem;
+  box-shadow: var(--shadow);
+}
+.progress-label {
+  font-family: var(--mono);
+  font-size: .72rem;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: .9rem;
+  display: flex; justify-content: space-between;
+}
+.progress-track {
+  height: 4px;
+  background: var(--cream);
+  border-radius: 2px;
+  overflow: hidden;
+  margin-bottom: 1rem;
+}
+.progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--gold), var(--rust));
+  border-radius: 2px;
+  transition: width .4s ease;
+  width: 0%;
+}
+.progress-msg {
+  font-family: var(--mono);
+  font-size: .75rem;
+  color: var(--muted);
+  min-height: 1.1rem;
+}
+
+/* ─── Result Section ─────────────────────────────────────────────── */
+#result-section {
+  display: none;
+  margin-bottom: 1.5rem;
+}
+.result-card {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  padding: 1.75rem;
+  box-shadow: var(--shadow);
+}
+.result-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+@media (max-width: 600px) { .result-compare { grid-template-columns: 1fr; } }
+.compare-item { text-align: center; }
+.compare-item img {
+  width: 100%; border-radius: var(--r);
+  border: 1px solid var(--border);
+  aspect-ratio: 1;
+  object-fit: cover;
+  display: block;
+}
+.compare-label {
+  font-family: var(--mono);
+  font-size: .65rem;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-top: .5rem;
+}
+.result-actions {
+  display: flex; gap: .75rem; justify-content: center;
+}
+.btn-download {
+  padding: .75rem 2rem;
+  background: var(--gold);
+  color: #fff;
+  border: none;
+  border-radius: var(--r);
+  font-family: var(--mono);
+  font-size: .75rem;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex; align-items: center; gap: .5rem;
+  transition: background .2s;
+}
+.btn-download:hover { background: var(--rust); }
+.btn-reset {
+  padding: .75rem 1.5rem;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  font-family: var(--mono);
+  font-size: .75rem;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color .2s, color .2s;
+}
+.btn-reset:hover { border-color: var(--ink); color: var(--ink); }
+
+/* ─── Error Toast ────────────────────────────────────────────────── */
+.toast {
+  position: fixed;
+  bottom: 2rem; right: 2rem;
+  background: var(--rust);
+  color: #fff;
+  padding: .9rem 1.4rem;
+  border-radius: var(--r);
+  font-family: var(--mono);
+  font-size: .78rem;
+  letter-spacing: .08em;
+  z-index: 999;
+  box-shadow: 0 6px 24px rgba(0,0,0,.18);
+  transform: translateY(120%);
+  transition: transform .3s cubic-bezier(.34,1.56,.64,1);
+  max-width: 320px;
+}
+.toast.show { transform: translateY(0); }
+
+/* ─── Footer ─────────────────────────────────────────────────────── */
+footer {
+  text-align: center;
+  padding: 2rem;
+  font-family: var(--mono);
+  font-size: .7rem;
+  letter-spacing: .12em;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+}
+
+/* ─── Animations ─────────────────────────────────────────────────── */
+@keyframes fadeUp {
+  from { opacity:0; transform:translateY(16px); }
+  to   { opacity:1; transform:translateY(0); }
+}
+.card, header, .run-btn { animation: fadeUp .5s ease both; }
+header                  { animation-delay: 0s; }
+.card:nth-child(1)       { animation-delay: .08s; }
+.card:nth-child(2)       { animation-delay: .14s; }
+.run-btn                 { animation-delay: .2s; }
+
+/* Spinner */
+@keyframes spin { to { transform: rotate(360deg); } }
+.spinner {
+  display: inline-block;
+  width: 14px; height: 14px;
+  border: 2px solid rgba(255,255,255,.35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin .7s linear infinite;
+  flex-shrink: 0;
+}
+</style>
+</head>
+<body>
+
+<!-- ── Header ─────────────────────────────────────────────────────── -->
+<header>
+  <div class="logo">Art<span>ify</span></div>
+  <div class="tagline">Neural Style Transfer Engine</div>
+</header>
+
+<!-- ── Main ───────────────────────────────────────────────────────── -->
+<main>
+
+  <!-- Step 1 & 2 ── Image Uploads -->
+  <div class="steps">
+
+    <!-- Content -->
+    <div class="card">
+      <div class="card-label">Step 01</div>
+      <div class="card-title">Your Content Image</div>
+      <div class="dropzone" id="content-drop">
+        <input type="file" id="content-file" accept="image/*">
+        <div class="dropzone-icon">🖼</div>
+        <div class="dropzone-text">Drop image here<br>or click to browse</div>
+      </div>
+    </div>
+
+    <!-- Style -->
+    <div class="card">
+      <div class="card-label">Step 02</div>
+      <div class="card-title">Style Reference</div>
+      <div class="dropzone" id="style-drop">
+        <input type="file" id="style-custom-file" accept="image/*">
+        <div class="dropzone-icon">🎨</div>
+        <div class="dropzone-text">Upload custom style<br>or pick a preset below</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Presets -->
+  <div class="card presets-card">
+    <div class="card-label">Step 02 (alt)</div>
+    <div class="card-title">Preset Painting Styles</div>
+    <div class="presets-grid" id="presets-grid">
+      <!-- Injected by JS -->
+      <div class="preset-btn custom-upload-btn" id="preset-custom-btn" title="Use uploaded style">
+        ⬆
+        <span>Custom</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Parameters -->
+  <div class="card params-card">
+    <div class="card-label">Step 03</div>
+    <div class="card-title">Style Parameters</div>
+    <div class="params-grid">
+
+      <div class="param-group">
+        <label>Style Strength</label>
+        <div class="range-row">
+          <input type="range" id="style-weight-range"
+                 min="1" max="100" value="50" step="1">
+          <span class="range-val" id="style-weight-val">50</span>
+        </div>
+      </div>
+
+      <div class="param-group">
+        <label>Content Preservation</label>
+        <div class="range-row">
+          <input type="range" id="content-weight-range"
+                 min="1" max="100" value="50" step="1">
+          <span class="range-val" id="content-weight-val">50</span>
+        </div>
+      </div>
+
+      <div class="param-group">
+        <label>Epochs</label>
+        <div class="range-row">
+          <input type="range" id="epochs-range"
+                 min="1" max="20" value="10" step="1">
+          <span class="range-val" id="epochs-val">10</span>
+        </div>
+      </div>
+
+      <div class="param-group">
+        <label>Steps / Epoch</label>
+        <div class="range-row">
+          <input type="range" id="steps-range"
+                 min="10" max="200" value="100" step="10">
+          <span class="range-val" id="steps-val">100</span>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Run Button -->
+  <button class="run-btn" id="run-btn" disabled>
+    <span class="btn-icon">✦</span>
+    APPLY STYLE TRANSFER
+  </button>
+
+  <!-- Progress -->
+  <div id="progress-section">
+    <div class="progress-card">
+      <div class="progress-label">
+        <span>Rendering</span>
+        <span id="pct-label">0%</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="progress-fill"></div>
+      </div>
+      <div class="progress-msg" id="progress-msg">Initialising model…</div>
+    </div>
+  </div>
+
+  <!-- Result -->
+  <div id="result-section">
+    <div class="result-card">
+      <div class="card-label" style="margin-bottom:1rem">Result</div>
+      <div class="result-compare">
+        <div class="compare-item">
+          <img id="res-content" src="" alt="content">
+          <div class="compare-label">Content</div>
+        </div>
+        <div class="compare-item">
+          <img id="res-style" src="" alt="style">
+          <div class="compare-label">Style</div>
+        </div>
+        <div class="compare-item">
+          <img id="res-output" src="" alt="output">
+          <div class="compare-label">✦ Stylized</div>
+        </div>
+      </div>
+      <div class="result-actions">
+        <a class="btn-download" id="download-btn" href="#" download="artify_result.jpg">
+          ↓ Download
+        </a>
+        <button class="btn-reset" id="reset-btn">Start Over</button>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<footer>
+  Artify &nbsp;·&nbsp; Neural Style Transfer &nbsp;·&nbsp; Powered by VGG19 &amp; TensorFlow
+</footer>
+
+<!-- Error toast -->
+<div class="toast" id="toast"></div>
+
+<!-- ── Script ──────────────────────────────────────────────────────── -->
+<script>
+/* ── State ─────────────────────────────────────────────────────── */
+let contentFile  = null;
+let styleFile    = null;   // custom upload
+let stylePreset  = null;   // preset name string
+let activeJobId  = null;
+let pollTimer    = null;
+
+let contentDataURL = null;
+let styleDataURL   = null;
+
+/* ── Elements ──────────────────────────────────────────────────── */
+const contentDrop  = document.getElementById('content-drop');
+const contentInput = document.getElementById('content-file');
+const styleDrop    = document.getElementById('style-drop');
+const styleInput   = document.getElementById('style-custom-file');
+const runBtn       = document.getElementById('run-btn');
+const progressSec  = document.getElementById('progress-section');
+const resultSec    = document.getElementById('result-section');
+const progressFill = document.getElementById('progress-fill');
+const pctLabel     = document.getElementById('pct-label');
+const progressMsg  = document.getElementById('progress-msg');
+const toast        = document.getElementById('toast');
+const presetsGrid  = document.getElementById('presets-grid');
+
+/* ── Helpers ───────────────────────────────────────────────────── */
+function showToast(msg, dur = 4000) {
+  toast.textContent = msg;
+  toast.classList.add('show');
+  setTimeout(() => toast.classList.remove('show'), dur);
+}
+
+function readAsDataURL(file) {
+  return new Promise((res) => {
+    const r = new FileReader();
+    r.onload = e => res(e.target.result);
+    r.readAsDataURL(file);
+  });
+}
+
+function setDropPreview(dropEl, dataURL) {
+  dropEl.querySelectorAll('.preview-img,.preview-overlay').forEach(e=>e.remove());
+  const img = document.createElement('img');
+  img.className = 'preview-img';
+  img.src = dataURL;
+  const ov = document.createElement('div');
+  ov.className = 'preview-overlay';
+  ov.textContent = 'Change image';
+  dropEl.appendChild(img);
+  dropEl.appendChild(ov);
+  // Hide default icon/text
+  dropEl.querySelectorAll('.dropzone-icon,.dropzone-text').forEach(e=>e.style.display='none');
+}
+
+function clearDropPreview(dropEl) {
+  dropEl.querySelectorAll('.preview-img,.preview-overlay').forEach(e=>e.remove());
+  dropEl.querySelectorAll('.dropzone-icon,.dropzone-text').forEach(e=>e.style.display='');
+}
+
+function updateRunBtn() {
+  const ready = contentFile && (styleFile || stylePreset);
+  runBtn.disabled = !ready;
+}
+
+/* ── Drop Zone — generic ────────────────────────────────────────── */
+function initDrop(dropEl, inputEl, onFile) {
+  dropEl.addEventListener('dragover', e => { e.preventDefault(); dropEl.classList.add('drag-over'); });
+  dropEl.addEventListener('dragleave', () => dropEl.classList.remove('drag-over'));
+  dropEl.addEventListener('drop', e => {
+    e.preventDefault();
+    dropEl.classList.remove('drag-over');
+    const f = e.dataTransfer.files[0];
+    if (f) onFile(f);
+  });
+  inputEl.addEventListener('change', () => {
+    if (inputEl.files[0]) onFile(inputEl.files[0]);
+  });
+}
+
+initDrop(contentDrop, contentInput, async (f) => {
+  contentFile    = f;
+  contentDataURL = await readAsDataURL(f);
+  setDropPreview(contentDrop, contentDataURL);
+  updateRunBtn();
+});
+
+initDrop(styleDrop, styleInput, async (f) => {
+  styleFile    = f;
+  stylePreset  = null;
+  styleDataURL = await readAsDataURL(f);
+  setDropPreview(styleDrop, styleDataURL);
+  document.querySelectorAll('.preset-btn').forEach(b=>b.classList.remove('active'));
+  updateRunBtn();
+});
+
+/* ── Load Presets ───────────────────────────────────────────────── */
+async function loadPresets() {
+  try {
+    const res = await fetch('/api/styles');
+    const list = await res.json();
+
+    list.forEach(p => {
+      const btn = document.createElement('button');
+      btn.className = 'preset-btn';
+      btn.dataset.preset = p.id;
+      btn.dataset.url    = p.url;
+      btn.title          = p.name;
+      btn.innerHTML = `<img src="${p.url}" alt="${p.name}" loading="lazy">
+                       <div class="preset-name">${p.name}</div>`;
+      btn.addEventListener('click', () => selectPreset(btn, p));
+      presetsGrid.insertBefore(btn, document.getElementById('preset-custom-btn'));
+    });
+  } catch(e) {
+    // Presets unavailable — not critical
+  }
+}
+
+function selectPreset(btn, p) {
+  stylePreset  = p.id;
+  styleFile    = null;
+  styleDataURL = p.url;
+  setDropPreview(styleDrop, p.url);
+  document.querySelectorAll('.preset-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  updateRunBtn();
+}
+
+loadPresets();
+
+/* ── Range Inputs ───────────────────────────────────────────────── */
+[
+  ['style-weight-range',  'style-weight-val'],
+  ['content-weight-range','content-weight-val'],
+  ['epochs-range',        'epochs-val'],
+  ['steps-range',         'steps-val'],
+].forEach(([rid, vid]) => {
+  const r = document.getElementById(rid);
+  const v = document.getElementById(vid);
+  r.addEventListener('input', () => v.textContent = r.value);
+});
+
+/* ── Run ────────────────────────────────────────────────────────── */
+runBtn.addEventListener('click', async () => {
+  if (!contentFile || (!styleFile && !stylePreset)) return;
+
+  // Map 1–100 slider to actual weights
+  const sw  = Math.pow(10, (parseInt(document.getElementById('style-weight-range').value) / 100) * 4 - 3);
+  const cw  = Math.pow(10, 6 - (parseInt(document.getElementById('content-weight-range').value) / 100) * 4);
+  const ep  = parseInt(document.getElementById('epochs-range').value);
+  const st  = parseInt(document.getElementById('steps-range').value);
+
+  const fd = new FormData();
+  fd.append('content_image', contentFile);
+  if (styleFile)   fd.append('style_image',  styleFile);
+  if (stylePreset) fd.append('style_preset', stylePreset);
+  fd.append('style_weight',   sw);
+  fd.append('content_weight', cw);
+  fd.append('epochs',         ep);
+  fd.append('steps',          st);
+
+  // UI
+  runBtn.disabled = true;
+  runBtn.innerHTML = '<span class="spinner"></span> PROCESSING…';
+  progressSec.style.display = 'block';
+  resultSec.style.display   = 'none';
+  progressFill.style.width  = '0%';
+  pctLabel.textContent      = '0%';
+  progressMsg.textContent   = 'Sending images…';
+
+  try {
+    const startRes = await fetch('/api/transfer', { method: 'POST', body: fd });
+    const startData = await startRes.json();
+    if (!startRes.ok) throw new Error(startData.error || 'Server error');
+
+    activeJobId = startData.job_id;
+    pollStatus();
+
+  } catch(e) {
+    showToast('Error: ' + e.message);
+    resetRunBtn();
+  }
+});
+
+/* ── Polling ────────────────────────────────────────────────────── */
+function pollStatus() {
+  if (pollTimer) clearTimeout(pollTimer);
+  pollTimer = setTimeout(async () => {
+    try {
+      const res  = await fetch(`/api/status/${activeJobId}`);
+      const data = await res.json();
+
+      const pct = data.progress || 0;
+      progressFill.style.width = pct + '%';
+      pctLabel.textContent     = pct + '%';
+      progressMsg.textContent  = data.message || '';
+
+      if (data.status === 'done') {
+        showResult(data);
+      } else if (data.status === 'error') {
+        showToast('Transfer failed: ' + (data.error || 'Unknown error'));
+        resetRunBtn();
+      } else {
+        pollStatus(); // continue
+      }
+    } catch(e) {
+      showToast('Polling error — retrying…');
+      pollStatus();
+    }
+  }, 1200);
+}
+
+/* ── Show Result ────────────────────────────────────────────────── */
+function showResult(data) {
+  progressSec.style.display = 'none';
+  resultSec.style.display   = 'block';
+
+  document.getElementById('res-content').src = contentDataURL;
+  document.getElementById('res-style').src   = styleDataURL;
+
+  const outSrc = 'data:image/jpeg;base64,' + data.result_b64;
+  document.getElementById('res-output').src  = outSrc;
+
+  const dl = document.getElementById('download-btn');
+  dl.href  = outSrc;
+
+  resetRunBtn();
+  resultSec.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+/* ── Reset ──────────────────────────────────────────────────────── */
+function resetRunBtn() {
+  runBtn.innerHTML = '<span class="btn-icon">✦</span> APPLY STYLE TRANSFER';
+  runBtn.disabled  = !(contentFile && (styleFile || stylePreset));
+}
+
+document.getElementById('reset-btn').addEventListener('click', () => {
+  contentFile = styleFile = stylePreset = null;
+  contentDataURL = styleDataURL = null;
+  activeJobId    = null;
+
+  clearDropPreview(contentDrop);
+  clearDropPreview(styleDrop);
+  contentInput.value = '';
+  styleInput.value   = '';
+  document.querySelectorAll('.preset-btn').forEach(b=>b.classList.remove('active'));
+
+  resultSec.style.display   = 'none';
+  progressSec.style.display = 'none';
+  resetRunBtn();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+});
+</script>
+</body>
+</html>

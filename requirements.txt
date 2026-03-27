@@ -1,0 +1,18 @@
+# Neural Style Transfer — Python dependencies
+# Python 3.9+
+
+# Deep learning
+tensorflow
+keras
+
+# Web framework
+flask==3.0.3
+flask-cors==4.0.1
+gunicorn==22.0.0; sys_platform != 'win32'
+
+# Image processing
+Pillow==10.3.0
+numpy==1.26.4
+
+# Utilities
+werkzeug==3.0.3

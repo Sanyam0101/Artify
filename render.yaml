@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: artify-nst
+    runtime: python
+    buildCommand: "pip install -r requirements.txt && python download_styles.py"
+    startCommand: "gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 600 --worker-class gthread app:app"
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.0
+      - key: TF_CPP_MIN_LOG_LEVEL
+        value: "2"
+    disk:
+      name: artify-data
+      mountPath: /opt/render/project/src/uploads
+      sizeGB: 1
